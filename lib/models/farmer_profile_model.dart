@@ -62,6 +62,10 @@ class FarmerProfileModel {
   }
 
   /// Converts profile to Firestore map. Passwords are NEVER stored.
+  /// 
+  /// Converts profile to Firestore map. Passwords are NEVER stored.
+  /// 
+  /// Converts profile to Firestore map. Passwords are NEVER stored.
   Map<String, dynamic> toFirestore() {
     return {
       'name': fullName,
