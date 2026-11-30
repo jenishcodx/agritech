@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../models/farmer_profile_model.dart';
 import '../resources/app_colors.dart';
 import '../services/farmer_profile_repository.dart';
 
@@ -40,6 +39,7 @@ class _EditProfileModalState extends State<EditProfileModal> {
   late String _selectedLandUnit;
   late String _selectedFarmingType;
   late int _selectedAvatarIndex;
+  bool _isSaving = false;
 
   final List<String> _landUnits = ['Acres', 'Bigha', 'Hectares', 'Guntha'];
   final List<String> _farmingTypes = [
@@ -83,8 +83,11 @@ class _EditProfileModalState extends State<EditProfileModal> {
     super.dispose();
   }
 
-  void _saveProfile() {
+  void _saveProfile() async {
+    if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isSaving = true);
 
     final parsedArea =
         double.tryParse(_landAreaController.text.trim()) ?? _repo.profile.totalLandArea;
@@ -101,7 +104,15 @@ class _EditProfileModalState extends State<EditProfileModal> {
       avatarIndex: _selectedAvatarIndex,
     );
 
-    _repo.updateProfile(updated);
+    try {
+      await _repo.saveProfile(updated);
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+
+    if (!mounted) return;
 
     Navigator.of(context).pop();
 
@@ -480,11 +491,20 @@ class _EditProfileModalState extends State<EditProfileModal> {
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        onPressed: _saveProfile,
-                        icon: const Icon(Icons.check_rounded, color: Colors.white),
-                        label: const Text(
-                          'Save Changes',
-                          style: TextStyle(
+                        onPressed: _isSaving ? null : _saveProfile,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_rounded, color: Colors.white),
+                        label: Text(
+                          _isSaving ? 'Saving...' : 'Save Changes',
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,

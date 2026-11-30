@@ -75,6 +75,41 @@ class SownCropModel {
     );
   }
 
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'cropName': cropName,
+      'sowingDate': sowingDate.toIso8601String(),
+      'landArea': landArea,
+      'areaUnit': areaUnit,
+      'season': season,
+      'growthStage': growthStage,
+      'plotName': plotName,
+      'notes': notes,
+    };
+  }
+
+  factory SownCropModel.fromFirestore(String docId, Map<String, dynamic> data) {
+    DateTime parsedDate;
+    if (data['sowingDate'] is String) {
+      parsedDate = DateTime.tryParse(data['sowingDate']) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    return SownCropModel(
+      id: docId,
+      cropName: data['cropName'] as String? ?? 'Crop',
+      sowingDate: parsedDate,
+      landArea: (data['landArea'] as num?)?.toDouble() ?? 1.0,
+      areaUnit: data['areaUnit'] as String? ?? 'Acres',
+      season: data['season'] as String? ?? 'Kharif',
+      growthStage: data['growthStage'] as String? ?? 'Growing',
+      plotName: data['plotName'] as String? ?? 'Main Plot',
+      notes: data['notes'] as String? ?? '',
+    );
+  }
+
   static List<SownCropModel> get initialSampleCrops => [
         SownCropModel(
           id: 'crop_1',

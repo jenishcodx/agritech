@@ -8,13 +8,17 @@ import '../widgets/recent_activity_section.dart';
 import '../widgets/app_bottom_nav_bar.dart';
 import '../models/sown_crop_model.dart';
 import '../services/sown_crop_repository.dart';
+import '../models/weather_model.dart';
+import '../services/weather_repository.dart';
 import 'crop_guide_page.dart';
 import 'my_crops_screen.dart';
 import 'crop_expense_calculator_screen.dart';
 import 'weather_screen.dart';
 import 'login_screen.dart';
-import '../models/farmer_profile_model.dart';
+import '../services/auth_service.dart';
+import '../services/crop_expense_repository.dart';
 import '../services/farmer_profile_repository.dart';
+import '../services/gemini_ai_service.dart';
 import '../widgets/edit_profile_modal.dart';
 import '../widgets/change_password_modal.dart';
 
@@ -29,11 +33,48 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   late int _currentTabIndex;
+  final TextEditingController _chatController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _currentTabIndex = widget.initialTabIndex;
+    // Auto-fetch real live weather telemetry for user's detected location
+    WeatherRepository.instance.detectAndFetchWeather();
+    // Load farmer profile from Cloud Firestore for the logged-in user
+    FarmerProfileRepository.instance.loadProfileForCurrentUser();
+    // Load live sown crops from Cloud Firestore
+    SownCropRepository.instance.loadCropsForCurrentUser();
+    // Load live expenses and labor records from Cloud Firestore
+    CropExpenseRepository.instance.loadDataForCurrentUser();
+  }
+
+  @override
+  void dispose() {
+    _chatController.dispose();
+    _chatScrollController.dispose();
+    super.dispose();
+  }
+
+  void _sendChatMessage([String? customText]) {
+    final text = customText ?? _chatController.text;
+    if (text.trim().isEmpty) return;
+    _chatController.clear();
+    GeminiAiService.instance.sendMessage(text);
+    _scrollChatToBottom();
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_chatScrollController.hasClients) {
+        _chatScrollController.animateTo(
+          _chatScrollController.position.maxScrollExtent + 80,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   @override
@@ -124,86 +165,125 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildWeatherGlanceCard() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: () async {
-        final tab = await Navigator.of(context).push<int>(
-          MaterialPageRoute(builder: (context) => const WeatherScreen()),
-        );
-        if (tab != null && mounted) {
-          setState(() => _currentTabIndex = tab);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: Colors.white,
+    return ValueListenableBuilder<WeatherModel>(
+      valueListenable: WeatherRepository.instance.weatherNotifier,
+      builder: (context, weather, _) {
+        final isSafe = weather.windSpeed <= 15 && weather.rainProbability <= 25;
+        final sprayText = isSafe
+            ? '🌾 Low wind (${weather.windSpeed} km/h) • Safe for pesticide spraying today'
+            : weather.windSpeed > 15
+                ? '🌾 High wind (${weather.windSpeed} km/h) • Delay chemical spray'
+                : '🌾 Rain chance (${weather.rainProbability}%) • Postpone foliar spraying';
+        final sprayColor = isSafe
+            ? const Color(0xFF16A34A)
+            : const Color(0xFFD97706);
+
+        final (conditionName, conditionIcon) =
+            WeatherRepository.mapWeatherCode(
+                weather.condition.toLowerCase().contains('cloud') ? 2 : 0);
+
+        return InkWell(
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.emblemBorder, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+          onTap: () async {
+            final tab = await Navigator.of(context).push<int>(
+              MaterialPageRoute(builder: (context) => const WeatherScreen()),
+            );
+            if (tab != null && mounted) {
+              setState(() => _currentTabIndex = tab);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.emblemBorder, width: 1.2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.02),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFEF3C7),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.wb_sunny_rounded,
-                  color: Color(0xFFD97706), size: 22),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFEF3C7),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    conditionIcon,
+                    color: const Color(0xFFD97706),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Anand, Gujarat • 29°C',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textTagline,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${weather.location}, ${weather.state} • ${weather.currentTemp}°C',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textTagline,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            weather.condition,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textSubtitle,
+                            ),
+                          ),
+                          if (weather.isLiveApi) ...[
+                            const SizedBox(width: 5),
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF16A34A),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(height: 2),
                       Text(
-                        'Partly Cloudy',
+                        sprayText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSubtitle,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: sprayColor,
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    '🌾 Low wind (12 km/h) • Safe for pesticide spraying today',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF16A34A),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    color: Color(0xFF94A3B8), size: 20),
+              ],
             ),
-            const Icon(Icons.chevron_right_rounded,
-                color: Color(0xFF94A3B8), size: 20),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -432,130 +512,355 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // TAB 3: AI ASSISTANT (CHATBOT)
   // ==========================================
   Widget _buildAiAssistantTab() {
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(18),
-            children: [
-              // Bot Greeting Bubble
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        GeminiAiService.instance.messagesNotifier,
+        GeminiAiService.instance.isGeneratingNotifier,
+      ]),
+      builder: (context, _) {
+        final messages = GeminiAiService.instance.messages;
+        final isGenerating = GeminiAiService.instance.isGeneratingNotifier.value;
+
+        return Column(
+          children: [
+            // Top Bar with AI info & Clear Chat action
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: const Border(
+                  bottom: BorderSide(color: AppColors.emblemBorder, width: 1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.02),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(12),
+                      color: const Color(0xFFDCFCE7),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 20),
+                    child: const Icon(
+                      Icons.smart_toy_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.emblemBorder),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'AgriTech AI Assistant',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textTitle,
+                          ),
+                        ),
+                        Text(
+                          'Powered by Google Gemini • Gujarati & English',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSubtitle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (messages.length > 1)
+                    IconButton(
+                      tooltip: 'Clear Chat',
+                      icon: const Icon(
+                        Icons.restart_alt_rounded,
+                        color: AppColors.textSubtitle,
+                        size: 20,
                       ),
-                      child: const Text(
-                        'Hello Farmer! 🌾\nI am your AgriTech AI Assistant. Ask me anything about crop diseases, pest remedies, weather forecasts, or fertilizer dosage.',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.4,
-                          color: AppColors.textBody,
+                      onPressed: () {
+                        GeminiAiService.instance.clearHistory();
+                      },
+                    ),
+                ],
+              ),
+            ),
+
+            // Chat Messages List
+            Expanded(
+              child: ListView.builder(
+                controller: _chatScrollController,
+                padding: const EdgeInsets.all(16),
+                physics: const BouncingScrollPhysics(),
+                itemCount: messages.length + (isGenerating ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index == messages.length && isGenerating) {
+                    return _buildAiTypingIndicator();
+                  }
+
+                  final message = messages[index];
+                  final isUser = message.isUser;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      mainAxisAlignment:
+                          isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!isUser) ...[
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.smart_toy_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isUser
+                                  ? AppColors.primary
+                                  : (message.isError
+                                      ? const Color(0xFFFEF2F2)
+                                      : Colors.white),
+                              borderRadius: BorderRadius.only(
+                                topLeft: const Radius.circular(16),
+                                topRight: const Radius.circular(16),
+                                bottomLeft: Radius.circular(isUser ? 16 : 4),
+                                bottomRight: Radius.circular(isUser ? 4 : 16),
+                              ),
+                              border: Border.all(
+                                color: message.isError
+                                    ? const Color(0xFFFCA5A5)
+                                    : (isUser
+                                        ? AppColors.primary
+                                        : AppColors.emblemBorder),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.03),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: SelectableText(
+                              message.text,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                height: 1.45,
+                                color: isUser
+                                    ? Colors.white
+                                    : (message.isError
+                                        ? const Color(0xFF991B1B)
+                                        : AppColors.textBody),
+                                fontWeight:
+                                    isUser ? FontWeight.w500 : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            // Suggestion Chips (Shown when only greeting is present)
+            if (messages.length <= 1)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Frequently Asked by Farmers:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSubtitle,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildChip('Why are wheat leaves turning yellow?'),
+                        _buildChip('Best urea schedule for Cotton'),
+                        _buildChip('કપાસમાં ઈયળનું નિયંત્રણ કેવી રીતે કરવું?'),
+                        _buildChip('Government subsidy schemes for farmers 2026'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+            // Chat Input Box
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: AppColors.emblemBorder)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: AppColors.inputBackground,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: AppColors.inputBorder),
+                        ),
+                        child: TextField(
+                          controller: _chatController,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (val) => _sendChatMessage(),
+                          decoration: const InputDecoration(
+                            hintText: 'Ask farming question (ગુજરાતી / English)...',
+                            hintStyle: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.textHint,
+                            ),
+                            border: InputBorder.none,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Suggestion Pills
-              const Text(
-                'Frequently Asked by Farmers:',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSubtitle,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _buildChip('Why are wheat leaves turning yellow?'),
-                  _buildChip('Best urea schedule for Cotton'),
-                  _buildChip('Tomorrow rainfall prediction'),
-                  _buildChip('Government subsidy schemes 2026'),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // Chat Input Box
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppColors.emblemBorder)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.inputBackground,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: AppColors.inputBorder),
-                  ),
-                  child: const TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Type your farming question...',
-                      hintStyle: TextStyle(fontSize: 13.5, color: AppColors.textHint),
-                      border: InputBorder.none,
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        icon: isGenerating
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.send_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                        onPressed: isGenerating ? null : () => _sendChatMessage(),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildAiTypingIndicator() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.smart_toy_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.emblemBorder),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.primary,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
+                SizedBox(width: 8),
+                Text(
+                  'AgriTech AI is thinking...',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontStyle: FontStyle.italic,
+                    color: AppColors.textSubtitle,
+                  ),
                 ),
-                child: IconButton(
-                  icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                  onPressed: () {},
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildChip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.badgeBackground.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.emblemBorder),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: AppColors.primary,
+    return InkWell(
+      onTap: () => _sendChatMessage(text),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.badgeBackground.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.emblemBorder),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary,
+          ),
         ),
       ),
     );
@@ -898,8 +1203,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             ),
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(ctx).pop();
+              try {
+                if (AuthService.instance.currentUser != null) {
+                  await AuthService.instance.signOut();
+                }
+              } catch (e) {
+                debugPrint('Logout signout error: $e');
+              }
+              FarmerProfileRepository.instance.resetToDefault();
+              SownCropRepository.instance.resetToDefault();
+              CropExpenseRepository.instance.resetToDefault();
+
+              if (!context.mounted) return;
               Navigator.of(context).pushAndRemoveUntil(
                 PageRouteBuilder(
                   transitionDuration: const Duration(milliseconds: 400),

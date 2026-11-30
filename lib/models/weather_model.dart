@@ -76,6 +76,8 @@ class WeatherModel {
   final List<HourlyWeather> hourlyForecast;
   final List<DailyWeatherForecast> dailyForecast;
   final List<AgriWeatherAdvisory> advisories;
+  final bool isLiveApi;
+  final DateTime? lastUpdated;
 
   const WeatherModel({
     required this.location,
@@ -93,7 +95,49 @@ class WeatherModel {
     required this.hourlyForecast,
     required this.dailyForecast,
     required this.advisories,
+    this.isLiveApi = false,
+    this.lastUpdated,
   });
+
+  WeatherModel copyWith({
+    String? location,
+    String? state,
+    int? currentTemp,
+    int? feelsLike,
+    String? condition,
+    int? humidity,
+    int? windSpeed,
+    String? windDirection,
+    int? rainProbability,
+    double? precipitationMm,
+    String? uvIndex,
+    String? airQuality,
+    List<HourlyWeather>? hourlyForecast,
+    List<DailyWeatherForecast>? dailyForecast,
+    List<AgriWeatherAdvisory>? advisories,
+    bool? isLiveApi,
+    DateTime? lastUpdated,
+  }) {
+    return WeatherModel(
+      location: location ?? this.location,
+      state: state ?? this.state,
+      currentTemp: currentTemp ?? this.currentTemp,
+      feelsLike: feelsLike ?? this.feelsLike,
+      condition: condition ?? this.condition,
+      humidity: humidity ?? this.humidity,
+      windSpeed: windSpeed ?? this.windSpeed,
+      windDirection: windDirection ?? this.windDirection,
+      rainProbability: rainProbability ?? this.rainProbability,
+      precipitationMm: precipitationMm ?? this.precipitationMm,
+      uvIndex: uvIndex ?? this.uvIndex,
+      airQuality: airQuality ?? this.airQuality,
+      hourlyForecast: hourlyForecast ?? this.hourlyForecast,
+      dailyForecast: dailyForecast ?? this.dailyForecast,
+      advisories: advisories ?? this.advisories,
+      isLiveApi: isLiveApi ?? this.isLiveApi,
+      lastUpdated: lastUpdated ?? this.lastUpdated,
+    );
+  }
 
   static WeatherModel get sampleData => WeatherModel(
         location: 'Anand',

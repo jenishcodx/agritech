@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../resources/app_colors.dart';
+import '../services/auth_service.dart';
 import '../services/farmer_profile_repository.dart';
 
 class ChangePasswordModal extends StatefulWidget {
@@ -31,6 +32,7 @@ class _ChangePasswordModalState extends State<ChangePasswordModal> {
   bool _obscureCurrent = true;
   bool _obscureNew = true;
   bool _obscureConfirm = true;
+  bool _isLoading = false;
   String? _errorMessage;
 
   @override
@@ -41,23 +43,51 @@ class _ChangePasswordModalState extends State<ChangePasswordModal> {
     super.dispose();
   }
 
-  void _submitChangePassword() {
+  void _submitChangePassword() async {
+    if (_isLoading) return;
     setState(() => _errorMessage = null);
 
     if (!_formKey.currentState!.validate()) return;
 
     final currentPass = _currentPasswordController.text;
     final newPass = _newPasswordController.text;
+    final confirmPass = _confirmPasswordController.text;
 
-    final success = _repo.changePassword(currentPass, newPass);
+    final user = AuthService.instance.currentUser;
+    if (user != null) {
+      setState(() => _isLoading = true);
+      try {
+        final result = await AuthService.instance.changePassword(
+          currentPassword: currentPass,
+          newPassword: newPass,
+          confirmPassword: confirmPass,
+        );
 
-    if (!success) {
-      setState(() {
-        _errorMessage = 'Current password is incorrect!';
-      });
-      return;
+        if (!mounted) return;
+
+        if (!result.isSuccess) {
+          setState(() {
+            _errorMessage = result.errorMessage ?? 'Failed to update password.';
+          });
+          return;
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isLoading = false);
+        }
+      }
+    } else {
+      // Offline / widget test fallback
+      final success = _repo.changePassword(currentPass, newPass);
+      if (!success) {
+        setState(() {
+          _errorMessage = 'Current password is incorrect!';
+        });
+        return;
+      }
     }
 
+    if (!mounted) return;
     Navigator.of(context).pop();
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -309,12 +339,21 @@ class _ChangePasswordModalState extends State<ChangePasswordModal> {
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        onPressed: _submitChangePassword,
-                        icon: const Icon(Icons.check_circle_outline_rounded,
-                            color: Colors.white),
-                        label: const Text(
-                          'Update Password',
-                          style: TextStyle(
+                        onPressed: _isLoading ? null : _submitChangePassword,
+                        icon: _isLoading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_outline_rounded,
+                                color: Colors.white),
+                        label: Text(
+                          _isLoading ? 'Updating...' : 'Update Password',
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,

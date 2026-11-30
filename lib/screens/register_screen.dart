@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../resources/app_colors.dart';
 import '../resources/app_strings.dart';
+import '../services/auth_service.dart';
 import '../widgets/app_logo_header.dart';
 import '../widgets/custom_text_field.dart';
 import '../widgets/primary_button.dart';
@@ -21,6 +22,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _addressController = TextEditingController();
   final _passwordController = TextEditingController();
   final _cPasswordController = TextEditingController();
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -35,29 +37,121 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _onRegisterPressed() {
+  void _showErrorSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Row(
+        content: Row(
           children: [
-            Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-            SizedBox(width: 10),
+            const Icon(Icons.error_outline_rounded,
+                color: Colors.white, size: 20),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Registration successful! Welcome to AgriTech.',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                message,
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
           ],
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: const Color(0xFFDC2626),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
+  }
 
-    // Navigate back to login screen
-    Navigator.of(context).pop();
+  void _onRegisterPressed() async {
+    if (_isLoading) return;
+
+    final name = _farmerNameController.text.trim();
+    final email = _emailController.text.trim();
+    final country = _countryController.text.trim();
+    final state = _stateController.text.trim();
+    final city = _cityController.text.trim();
+    final address = _addressController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _cPasswordController.text;
+
+    // Field Validations
+    if (name.isEmpty) {
+      _showErrorSnackBar('Please enter your full name.');
+      return;
+    }
+    if (email.isEmpty) {
+      _showErrorSnackBar('Please enter your email address.');
+      return;
+    }
+    if (!AuthService.isValidEmail(email)) {
+      _showErrorSnackBar('Please enter a valid email address.');
+      return;
+    }
+    if (password.isEmpty) {
+      _showErrorSnackBar('Please enter a password.');
+      return;
+    }
+    if (password.length < 6) {
+      _showErrorSnackBar('Password must be at least 6 characters long.');
+      return;
+    }
+    if (confirmPassword.isEmpty) {
+      _showErrorSnackBar('Please confirm your password.');
+      return;
+    }
+    if (password != confirmPassword) {
+      _showErrorSnackBar('Passwords do not match.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final result = await AuthService.instance.registerWithEmailAndPassword(
+        name: name,
+        email: email,
+        password: password,
+        confirmPassword: confirmPassword,
+        country: country.isNotEmpty ? country : null,
+        state: state.isNotEmpty ? state : null,
+        city: city.isNotEmpty ? city : null,
+        address: address.isNotEmpty ? address : null,
+      );
+
+      if (!mounted) return;
+
+      if (result.isSuccess) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Registration successful! Welcome to AgriTech.',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.primary,
+            behavior: SnackBarBehavior.floating,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+
+        // Navigate back to login screen
+        Navigator.of(context).pop();
+      } else {
+        _showErrorSnackBar(
+          result.errorMessage ?? 'Registration failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   @override
@@ -220,6 +314,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       // 8. Register Button
                       PrimaryButton(
                         text: AppStrings.registerButton,
+                        isLoading: _isLoading,
                         onPressed: _onRegisterPressed,
                       ),
                     ],

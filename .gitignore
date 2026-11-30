@@ -43,3 +43,5 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+lib/services/gemini_ai_service.dart
+lib/services/gemini_ai_service.dart

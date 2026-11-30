@@ -1,5 +1,6 @@
 class FarmerProfileModel {
   final String fullName;
+  final String email;
   final String phoneNumber;
   final String village;
   final String district;
@@ -13,6 +14,7 @@ class FarmerProfileModel {
 
   const FarmerProfileModel({
     required this.fullName,
+    this.email = '',
     required this.phoneNumber,
     required this.village,
     required this.district,
@@ -31,6 +33,7 @@ class FarmerProfileModel {
 
   FarmerProfileModel copyWith({
     String? fullName,
+    String? email,
     String? phoneNumber,
     String? village,
     String? district,
@@ -44,6 +47,7 @@ class FarmerProfileModel {
   }) {
     return FarmerProfileModel(
       fullName: fullName ?? this.fullName,
+      email: email ?? this.email,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       village: village ?? this.village,
       district: district ?? this.district,
@@ -57,8 +61,74 @@ class FarmerProfileModel {
     );
   }
 
+  /// Converts profile to Firestore map. Passwords are NEVER stored.
+  Map<String, dynamic> toFirestore() {
+    return {
+      'name': fullName,
+      'fullName': fullName,
+      'email': email,
+      'phoneNumber': phoneNumber,
+      'village': village,
+      'district': district,
+      'totalLandArea': totalLandArea,
+      'landUnit': landUnit,
+      'farmingType': farmingType,
+      'primaryCrops': primaryCrops,
+      'kisanId': kisanId,
+      'avatarIndex': avatarIndex,
+    };
+  }
+
+  /// Constructs profile from Cloud Firestore document data.
+  factory FarmerProfileModel.fromFirestore(
+    Map<String, dynamic> data, {
+    String? defaultEmail,
+  }) {
+    final double landArea =
+        (data['totalLandArea'] as num?)?.toDouble() ?? 5.0;
+    final int avatarIdx = (data['avatarIndex'] as num?)?.toInt() ?? 0;
+
+    // Use name or fullName from Firestore, falling back to empty string
+    final name = (data['name'] as String?)?.trim() ??
+        (data['fullName'] as String?)?.trim() ??
+        'Farmer';
+
+    final email = (data['email'] as String?)?.trim() ?? defaultEmail ?? '';
+    final phone = (data['phoneNumber'] as String?)?.trim() ?? '';
+    final village = (data['village'] as String?)?.trim() ??
+        (data['city'] as String?)?.trim() ??
+        (data['address'] as String?)?.trim() ??
+        'Anand';
+    final district = (data['district'] as String?)?.trim() ??
+        (data['state'] as String?)?.trim() ??
+        'Gujarat';
+
+    final landUnit = (data['landUnit'] as String?)?.trim() ?? 'Acres';
+    final farmingType = (data['farmingType'] as String?)?.trim() ??
+        'Organic & Modern Farming';
+    final crops = (data['primaryCrops'] as String?)?.trim() ??
+        'Cotton, Wheat';
+    final kisanId = (data['kisanId'] as String?)?.trim() ??
+        'GJ-AND-2024-8849';
+
+    return FarmerProfileModel(
+      fullName: name,
+      email: email,
+      phoneNumber: phone,
+      village: village,
+      district: district,
+      totalLandArea: landArea,
+      landUnit: landUnit,
+      farmingType: farmingType,
+      primaryCrops: crops,
+      kisanId: kisanId,
+      avatarIndex: avatarIdx,
+    );
+  }
+
   static const FarmerProfileModel defaultProfile = FarmerProfileModel(
     fullName: 'Ramesh Patel',
+    email: 'farmer@agritech.com',
     phoneNumber: '+91 98765 43210',
     village: 'Boriavi',
     district: 'Anand, Gujarat',

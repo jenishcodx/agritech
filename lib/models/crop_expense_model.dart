@@ -155,6 +155,48 @@ class CropExpenseItem {
       notes: notes ?? this.notes,
     );
   }
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'cropId': cropId,
+      'cropName': cropName,
+      'category': category.name,
+      'title': title,
+      'amount': amount,
+      'date': date.toIso8601String(),
+      'notes': notes,
+    };
+  }
+
+  factory CropExpenseItem.fromFirestore(String docId, Map<String, dynamic> data) {
+    DateTime parsedDate;
+    if (data['date'] is String) {
+      parsedDate = DateTime.tryParse(data['date']) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    ExpenseCategory category = ExpenseCategory.other;
+    final catName = data['category'] as String?;
+    if (catName != null) {
+      category = ExpenseCategory.values.firstWhere(
+        (c) => c.name == catName,
+        orElse: () => ExpenseCategory.other,
+      );
+    }
+
+    return CropExpenseItem(
+      id: docId,
+      cropId: data['cropId'] as String? ?? 'general',
+      cropName: data['cropName'] as String? ?? 'General Farm',
+      category: category,
+      title: data['title'] as String? ?? 'Expense',
+      amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
+      date: parsedDate,
+      notes: data['notes'] as String? ?? '',
+    );
+  }
 }
 
 class LaborRecord {
@@ -238,6 +280,45 @@ class LaborRecord {
       date: date ?? this.date,
       isPaid: isPaid ?? this.isPaid,
       notes: notes ?? this.notes,
+    );
+  }
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'cropId': cropId,
+      'cropName': cropName,
+      'workerName': workerName,
+      'workersCount': workersCount,
+      'workType': workType,
+      'wagePerPerson': wagePerPerson,
+      'daysWorked': daysWorked,
+      'date': date.toIso8601String(),
+      'isPaid': isPaid,
+      'notes': notes,
+    };
+  }
+
+  factory LaborRecord.fromFirestore(String docId, Map<String, dynamic> data) {
+    DateTime parsedDate;
+    if (data['date'] is String) {
+      parsedDate = DateTime.tryParse(data['date']) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    return LaborRecord(
+      id: docId,
+      cropId: data['cropId'] as String? ?? 'general',
+      cropName: data['cropName'] as String? ?? 'General Farm',
+      workerName: data['workerName'] as String? ?? 'Worker',
+      workersCount: (data['workersCount'] as num?)?.toInt() ?? 1,
+      workType: data['workType'] as String? ?? 'Labor',
+      wagePerPerson: (data['wagePerPerson'] as num?)?.toDouble() ?? 0.0,
+      daysWorked: (data['daysWorked'] as num?)?.toDouble() ?? 1.0,
+      date: parsedDate,
+      isPaid: data['isPaid'] as bool? ?? true,
+      notes: data['notes'] as String? ?? '',
     );
   }
 }
