@@ -25,6 +25,7 @@ class CropExpenseCalculatorScreen extends StatefulWidget {
           _AddExpenseModalSheet(preselectedCropId: preselectedCropId),
     );
   }
+  //
 
   static Future<void> showAddLaborModal(BuildContext context,
       {String? preselectedCropId}) async {
@@ -49,7 +50,7 @@ class _CropExpenseCalculatorScreenState
   final SownCropRepository _cropRepo = SownCropRepository.instance;
 
   late TabController _tabController;
-  String _selectedCropId = 'all'; // 'all' or specific crop id
+  String _selectedCropId = 'all'; // 'all' or specific crop id //'all' or specific crop id 
   ExpenseCategory? _filterCategory;
 
   @override

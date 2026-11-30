@@ -17,6 +17,8 @@ class CropDetailScreen extends StatefulWidget {
 
 class _CropDetailScreenState extends State<CropDetailScreen> {
   int _currentNavIndex = 1; // Default to 'Crop Guide' tab (Index 1)
+  //// Default to 'Crop Guide' tab (Index 1)
+  //// Default to 'Crop Guide' tab (Index 1)
 
   void _onBottomNavTapped(int index) {
     if (index == 1) {
